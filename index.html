@@ -414,7 +414,7 @@
             <div class="bg-white p-3 rounded-2xl shadow-sm border border-slate-100 mb-6 flex flex-col gap-3 relative z-10">
                 <div class="relative">
                     <i class="fas fa-search absolute left-4 top-1/2 transform -translate-y-1/2 text-slate-400"></i>
-                    <input type="text" id="search-keyword" class="w-full bg-slate-50 border border-transparent rounded-xl pl-11 pr-4 py-3 text-sm focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white outline-none font-medium placeholder-slate-400" placeholder="即時搜尋門市名稱或單號...">
+                    <input type="text" id="search-keyword" class="w-full bg-slate-50 border border-transparent rounded-xl pl-11 pr-4 py-3 text-sm focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white outline-none font-medium placeholder-slate-400" placeholder="即時搜尋門市名稱、代碼或單號...">
                 </div>
                 <div class="flex gap-2">
                     <select id="search-category" class="flex-1 bg-slate-50 border border-transparent rounded-xl px-4 py-3 text-sm focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white outline-none font-bold text-slate-600">
@@ -447,7 +447,7 @@
                 <div>
                     <label class="block text-sm font-bold text-slate-700 mb-2 flex items-center"><i class="fas fa-store-alt text-slate-400 mr-1.5"></i>報修門市 <span class="text-red-500 ml-1">*</span></label>
                     <select id="nt-store" class="w-full border border-slate-200 rounded-xl px-4 py-3.5 bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-4 focus:ring-blue-500/20 outline-none font-bold text-slate-700 disabled:opacity-70" required disabled>
-                        <option value="">請先選擇店家類型</option>
+                        <option value="">請選擇門市</option>
                     </select>
                 </div>
                 <div>
@@ -758,7 +758,7 @@
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, doc, getDoc, setDoc, updateDoc, collection, query, where, onSnapshot, addDoc, getDocs, orderBy, serverTimestamp, deleteDoc, runTransaction, writeBatch } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-        import { getStorage, ref, uploadBytesResumable, getDownloadURL, getBlob } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-storage.js";
+        import { getStorage, ref, uploadBytesResumable, getDownloadURL } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-storage.js";
 
         const firebaseConfig = {
             apiKey: "AIzaSyAkL-njlh1ZRUx6bYhL8RtdtJ_C0ka5jfA",
@@ -781,6 +781,11 @@
         let userRole = null; 
         let userStoreId = null; 
         let currentView = 'login';
+        const storeOrder = new Intl.Collator('zh-Hant', { numeric: true, sensitivity: 'base' });
+        function compareStores(a, b) {
+            return storeOrder.compare(a.storeCode || '', b.storeCode || '') ||
+                storeOrder.compare(a.storeName || '', b.storeName || '');
+        }
         let storesCache = [];
         let allTicketsCache = [];
         let activeTicketListener = null;
@@ -801,13 +806,10 @@
             catch { return ''; }
         }
         let timelineStop, photosStop, storesStop, adminStoresStop, membersStop;
-        const objectUrls = new Set();
         let authorized = false, authGeneration = 0, busy = false, notices = [];
         function stopPage() {
             [detailListener,timelineStop,photosStop,activeTicketListener,reportsListener,adminStoresStop,membersStop].forEach(stop => stop?.());
             detailListener = timelineStop = photosStop = activeTicketListener = reportsListener = adminStoresStop = membersStop = null;
-            for (const url of objectUrls) URL.revokeObjectURL(url);
-            objectUrls.clear();
             currentTicketId = currentTicketData = null;
         }
         async function lock(button, task) {
@@ -1052,6 +1054,9 @@
         });
 
         document.getElementById('btn-login-google')?.addEventListener('click', async () => {
+            if (/\bLine\//i.test(navigator.userAgent)) {
+                return showToast('請點選 LINE 選單「⋯」，以 Safari 或 Chrome 開啟後再使用 Google 登入。','info');
+            }
             if (location.protocol === 'file:') {
                 return showToast('請在已授權的 HTTPS 網址使用 Google 登入。','error');
             }
@@ -1108,7 +1113,7 @@
             list.textContent = notices.length ? '' : '目前沒有待辦案件。';
             for (const ticket of notices) {
                 const entry = document.createElement('button');
-                entry.className = 'block w-full text-left p-3 border-b';
+                entry.className = 'btn-press block w-full text-left rounded-xl border border-slate-200 bg-white px-4 py-3.5 font-bold hover:bg-blue-50';
                 entry.textContent = (STATUS_MAP[ticket.status]?.label || ticket.status) + '・' + (ticket.storeSnapshot?.storeName || ticket.id);
                 entry.onclick = () => viewTicketDetail(ticket.id);
                 list.append(entry);
@@ -1171,7 +1176,7 @@
             if (filters.status === 'review') tickets = tickets.filter(t => ['contractor_review','samsung_review'].includes(t.status));
             if (filters.status === 'closed') tickets = tickets.filter(t => t.status === 'closed');
             if (filters.category) tickets = tickets.filter(t => t.categoryCode === filters.category);
-            if (filters.keyword) tickets = tickets.filter(t => t.id.toLowerCase().includes(filters.keyword) || (t.storeSnapshot?.storeName || '').toLowerCase().includes(filters.keyword));
+            if (filters.keyword) tickets = tickets.filter(t => t.id.toLowerCase().includes(filters.keyword) || (t.storeSnapshot?.storeName || '').toLowerCase().includes(filters.keyword) || String(t.storeSnapshot?.storeCode || '').toLowerCase().includes(filters.keyword));
 
             tickets.sort((a, b) => {
                 const ta = (a.createdAt?.toMillis) ? a.createdAt.toMillis() : 0; const tb = (b.createdAt?.toMillis) ? b.createdAt.toMillis() : 0;
@@ -1282,8 +1287,13 @@
                 }
                 token = page.nextPageToken;
             } while (token);
-            const candidates = ['gemini-helium','gemini-4-hydrogen','gemini-3.8-flash'].filter(model => available.has(model));
-            if (!candidates.length) throw new Error('此金鑰未列出可用的 Helium、Hydrogen 或 Flash 備援模型');
+            const preferred = ['gemini-helium', 'gemini-4-hydrogen', 'gemini-2.5-flash'];
+            const textModels = [...available].filter(name =>
+                /^gemini-/.test(name) && /(?:flash|pro)/.test(name) &&
+                !/(?:image|tts|audio|live|robotics|computer-use|embedding|vision-only|video|research)/i.test(name)
+            );
+            const candidates = [...new Set([...preferred.filter(name => available.has(name)), ...textModels])];
+            if (!candidates.length) throw new Error('此金鑰未列出支援 generateContent 的 Gemini 報表模型');
             let failure;
             for (const model of candidates) {
                 try {
@@ -1387,12 +1397,12 @@
             reportContent.innerHTML = '<div class="text-center py-20"><div class="spinner inline-block w-10 h-10 border-[4px] border-slate-100 border-t-purple-500"></div><p class="mt-6 text-sm font-bold text-slate-500 tracking-wider">正在運算數據與生成 AI 報告...</p></div>';
 
             try {
-                const prompt = '請用繁體中文撰寫維運洞察，沿用統計原值，並以 Mermaid pie 表示有效案件的類別分佈。' + JSON.stringify({timeLabel,valid,closeRate,...stats});
+                const prompt = '請用繁體中文 Markdown 為三星維運主管撰寫報告。依序使用二級標題「1. 執行總結」「2. 案件狀態與結案率」「3. 類別分佈」「4. 改善建議」。引用提供的數值，結案率分母排除取消案件，分母為零時寫無有效案件。不得推測未提供的原因或趨勢。有效案件大於零時，以 mermaid 程式碼區塊呈現圓餅圖，首行 pie，每個正值類別一行，格式為雙引號類別名稱、冒號、整數。最後依據資料提出兩項可執行的後續行動。統計資料：' + JSON.stringify({timeLabel,valid,closeRate,...stats});
                 const {text:aiResponse,model} = await generateGemini(prompt);
                 if (authGeneration !== generation || currentView !== 'analysis' || document.getElementById('modal-report').classList.contains('hidden')) return;
                 reportContent.innerHTML = summaryHtml + '<p>分析模型：' + escapeHtml(model) + '</p>' + renderMarkdownToHTML(aiResponse);
                 void renderDiagrams();
-                currentReportPayload = { timeLabel, model, markdown: aiResponse, excelData: JSON.stringify(excelData), createdBy: currentUser.uid, createdAt: serverTimestamp() };
+                currentReportPayload = { timeLabel, model, markdown: aiResponse, summary: {total: stats.total, closed: stats.closed, cancelled: stats.cancelled}, excelData: JSON.stringify(excelData), createdBy: currentUser.uid, createdAt: serverTimestamp() };
                 document.getElementById('btn-save-report').classList.remove('hidden');
                 const btnWord = document.getElementById('btn-download-word'); btnWord.classList.remove('hidden'); btnWord.onclick = () => exportToWord(timeLabel); btnExcel.classList.remove('hidden');
             } catch(e) {
@@ -1441,13 +1451,35 @@
             if (busy) return showToast('請等候報告處理完成');
             const report = reportsCache.find(r => r.id === reportId); if(!report) return;
             document.getElementById('modal-report').classList.remove('hidden'); document.getElementById('btn-save-report').classList.add('hidden');
-            document.getElementById('report-content').innerHTML = renderMarkdownToHTML(report.markdown);
+            let rows;
+            try { rows = typeof report.excelData === 'string' ? JSON.parse(report.excelData) : report.excelData; }
+            catch { rows = null; }
+            const content = document.getElementById('report-content');
+            content.innerHTML = renderMarkdownToHTML(report.markdown);
+            const summary = report.summary;
+            if (summary && [summary.total, summary.closed, summary.cancelled].every(Number.isSafeInteger)) {
+                const valid = summary.total - summary.cancelled;
+                const rate = valid ? (100 * summary.closed / valid).toFixed(1) + '%' : '—';
+                const heading = document.createElement('h2');
+                heading.textContent = '基礎統計摘要';
+                const line = document.createElement('p');
+                line.textContent = `總案件數 ${summary.total} 件，有效案件 ${valid} 件，已結案 ${summary.closed} 件，結案率 ${rate}`;
+                content.prepend(heading, line);
+            }
             void renderDiagrams();
-            const btnWord = document.getElementById('btn-download-word'); btnWord.classList.remove('hidden'); btnWord.onclick = () => exportToWord(report.timeLabel);
-            const valid = stats.total - stats.cancelled;
-            const closeRate = valid ? (100 * stats.closed / valid).toFixed(1) + '%' : '—';
-            const btnExcel = document.getElementById('btn-download-excel'); btnExcel.classList.remove('hidden');
-            btnExcel.onclick = () => { try { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(JSON.parse(report.excelData)), "案件報表"); XLSX.writeFile(wb, `歷史報表_${report.timeLabel.replace(/ /g, '_')}.xlsx`); } catch(e) {} };
+            const btnWord = document.getElementById('btn-download-word');
+            btnWord.classList.remove('hidden');
+            btnWord.onclick = () => exportToWord(report.timeLabel || '歷史報表');
+            const btnExcel = document.getElementById('btn-download-excel');
+            const hasRows = Array.isArray(rows) && rows.length > 0 && rows.every(Array.isArray);
+            btnExcel.classList.toggle('hidden', !hasRows);
+            btnExcel.onclick = hasRows ? () => {
+                try {
+                    const wb = XLSX.utils.book_new();
+                    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), '案件報表');
+                    XLSX.writeFile(wb, `歷史報表_${String(report.timeLabel || reportId).replace(/ /g, '_')}.xlsx`);
+                } catch { showToast('Excel 匯出失敗，請確認試算表元件已載入。', 'error'); }
+            } : null;
         };
 
         window.promptDeleteReport = function(reportId, timeLabel) {
@@ -1467,20 +1499,29 @@
             if(storeSelect) storeSelect.disabled = true; if(catSelect) catSelect.disabled = true; if(otherContainer) otherContainer.classList.add('hidden');
             const preview = document.getElementById('nt-photo-preview'); if(preview) preview.innerHTML = '';
             
-            if (userRole === 'store_staff' && userStoreId) {
-                const s = storesCache.find(x => x.id === userStoreId);
-                if (s?.active === true && CATEGORIES[s.channelType]) {
-                    channelSelect.value = s.channelType;
-                    renderStoreDropdown(s.channelType);
-                    storeSelect.value = userStoreId;
-                    catSelect.innerHTML = '<option value="">請選擇報修項目</option>'; CATEGORIES[s.channelType].forEach(c => catSelect.innerHTML += `<option value="${c.id}">${c.label}</option>`); catSelect.disabled = false;
-                }
+            function updateCategories(type) {
+                catSelect.replaceChildren(new Option(type ? '請選擇報修項目' : '請先選擇店家類型', ''));
+                for (const item of CATEGORIES[type] || []) catSelect.add(new Option(item.label, item.id));
+                catSelect.disabled = !type;
+                otherContainer.classList.add('hidden');
+                document.getElementById('nt-other-name').required = false;
             }
-
-            channelSelect.onchange = (e) => {
-                const val = e.target.value; if (!val) { storeSelect.disabled = true; catSelect.disabled = true; return; }
-                renderStoreDropdown(val); catSelect.innerHTML = '<option value="">請選擇報修項目</option>'; CATEGORIES[val].forEach(c => catSelect.innerHTML += `<option value="${c.id}">${c.label}</option>`); catSelect.disabled = false;
+            channelSelect.onchange = () => {
+                renderStoreDropdown(channelSelect.value);
+                updateCategories(channelSelect.value);
             };
+            storeSelect.onchange = () => {
+                const store = storesCache.find(item => item.id === storeSelect.value);
+                if (store && channelSelect.value !== store.channelType) {
+                    channelSelect.value = store.channelType;
+                    channelSelect.onchange();
+                }
+            };
+            if (userRole === 'store_staff') {
+                const store = storesCache.find(item => item.id === userStoreId && item.active === true);
+                channelSelect.value = store?.channelType || '';
+            }
+            channelSelect.onchange();
             catSelect.onchange = (e) => {
                 if (e.target.value === 'OTHER') { otherContainer.classList.remove('hidden'); document.getElementById('nt-other-name').required = true; } 
                 else { otherContainer.classList.add('hidden'); document.getElementById('nt-other-name').required = false; document.getElementById('nt-other-name').value = ''; }
@@ -1489,7 +1530,7 @@
 
         function renderStoreDropdown(channelType) {
             const select = document.getElementById('nt-store'); if(!select) return; const previous = select.value; select.innerHTML = '<option value="">請選擇門市</option>';
-            let filtered = storesCache.filter(s => s.active === true && s.channelType === channelType);
+            let filtered = storesCache.filter(s => s.active === true && (!channelType || s.channelType === channelType));
             if (userRole === 'store_staff') filtered = filtered.filter(s => s.id === userStoreId);
             
             if (filtered.length === 0) { select.innerHTML = '<option value="">無可用門市，請聯絡管理員</option>'; select.disabled = true; } else { filtered.forEach(s => select.add(new Option(s.storeCode + ' - ' + s.storeName, s.id)));
@@ -1587,12 +1628,6 @@
                 }
                 const worker = document.getElementById('td-worker');
                 worker.textContent = t.assignedWorkerLabel || t.assignedUids?.join('、') || '尚未指派';
-                if (t.reporterUid) {
-                    const reporter = document.createElement('small');
-                    reporter.className = 'block text-slate-500';
-                    reporter.textContent = '提報人員 UID：' + t.reporterUid;
-                    worker.append(reporter);
-                }
                 loadAttachments(id); loadTimeline(id); renderTicketActions(t);
             }, () => {
                 if (currentTicketId === id) { navigate('dashboard'); showToast('無法讀取此案件','error'); }
@@ -1614,8 +1649,6 @@
             photosStop = onSnapshot(query(collection(db, 'workspaces', WORKSPACE, 'attachments'), where('ticketId', '==', ticketId)), async snaps => {
                 const currentVersion = ++version;
                 if (ticket !== currentTicketData) return;
-                for (const url of objectUrls) URL.revokeObjectURL(url);
-                objectUrls.clear();
                 for (const container of [before,after]) { container.replaceChildren(); show(container, false); }
                 for (const [stage,title] of [['initial','報修現場照片（施工前）'],['supplement','補件照片'],['completed','完工處置照片（施工後）']]) {
                     const photos = snaps.docs.map(d => d.data()).filter(p => (p.stage || 'initial') === stage);
@@ -1633,17 +1666,29 @@
                         cell.textContent = '載入中…';
                         container.append(cell);
                         try {
-                            const path = p.storagePath;
-                            if (typeof path !== 'string' || !path.startsWith('workspaces/' + WORKSPACE + '/tickets/' + ticketId + '/'))
-                                throw new Error('附件路徑缺漏');
-                            const blob = await getBlob(ref(storage,path), 16 * 1024 * 1024);
+                            const prefix = 'workspaces/' + WORKSPACE + '/tickets/' + ticketId + '/';
+                            let url;
+                            for (const saved of [p.url, p.downloadUrl]) {
+                                if (!saved) continue;
+                                try {
+                                    const legacy = new URL(saved);
+                                    if (legacy.origin === 'https://firebasestorage.googleapis.com' &&
+                                        legacy.pathname.startsWith('/v0/b/' + firebaseConfig.storageBucket + '/o/')) {
+                                        url = legacy.href;
+                                        break;
+                                    }
+                                } catch { /* 舊網址格式不符時，繼續檢查其他欄位。 */ }
+                            }
+                            if (!url) {
+                                if (typeof p.storagePath !== 'string' || !p.storagePath.startsWith(prefix))
+                                    throw new Error('附件路徑缺漏');
+                                url = await getDownloadURL(ref(storage, p.storagePath));
+                            }
                             if (ticket !== currentTicketData || currentVersion !== version) return;
-                            if (!/^image\/(jpeg|png|webp|gif)$/i.test(blob.type)) throw new Error('不支援的圖片格式');
-                            const url = URL.createObjectURL(blob);
-                            objectUrls.add(url);
                             const link = document.createElement('a');
                             link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer';
                             const img = document.createElement('img');
+                            img.onerror = () => { cell.textContent = '照片無法讀取'; };
                             img.src = url; img.alt = title; img.className = 'aspect-square w-full object-cover rounded-xl';
                             link.append(img); cell.replaceChildren(link);
                         } catch { cell.textContent = '照片無法讀取'; }
@@ -1723,11 +1768,11 @@
             
             if ((userRole === 'admin' || (userRole === 'store_staff' && ticket.storeId === userStoreId)) && s === 'returned_to_store') {
                 area.classList.remove('hidden');
-                container.insertAdjacentHTML('beforeend', '<button class="bg-blue-600 text-white rounded px-4 py-2" onclick="promptSupplement()">補件並重新送審</button> <button class="text-red-600" onclick="withdrawTicket()">撤銷報修單</button>');
+                container.insertAdjacentHTML('beforeend', '<button class="btn-press w-full bg-blue-600 text-white rounded-xl px-4 py-3.5 font-bold" onclick="promptSupplement()">補件並重新送審</button> <button class="btn-press mt-3 w-full bg-red-50 border border-red-200 text-red-700 rounded-xl py-3.5 font-bold" onclick="withdrawTicket()">撤銷報修單</button>');
             }
             if (['admin','calgit'].includes(userRole) && ['assigned','in_progress'].includes(s)) {
                 area.classList.remove('hidden');
-                container.insertAdjacentHTML('beforeend', '<button class="mt-3 bg-orange-100 rounded px-4 py-2" onclick="promptAssign()">改派其他維護人員</button>');
+                container.insertAdjacentHTML('beforeend', '<button class="btn-press mt-3 w-full bg-orange-100 rounded-xl px-4 py-3.5 font-bold" onclick="promptAssign()">改派其他維護人員</button>');
             }
             if (userRole === 'admin') {
                 area.classList.remove('hidden');
@@ -1867,26 +1912,34 @@
             });
         };
 
-        function loadStoresCache() {
-            if (userRole === 'worker') return;
-            function refreshForm() {
+        function refreshStoreSelectors() {
                 if (currentView === 'new-ticket') {
                     const type = document.getElementById('nt-channel').value;
                     if (!type && userRole === 'store_staff') setupNewTicketForm();
-                    else if (type) renderStoreDropdown(type);
+                    else renderStoreDropdown(type);
                 }
-                if (currentView === 'admin-members') loadAdminMembers();
+                if (currentView === 'admin-members') {
+                    for (const select of document.querySelectorAll('#admin-members-list select[id^="store-sel-"]')) {
+                        const previous = select.value;
+                        select.replaceChildren(new Option('-- 請選擇綁定門市 --', ''));
+                        for (const store of storesCache) select.add(new Option(store.storeCode + ' - ' + store.storeName, store.id));
+                        select.value = storesCache.some(store => store.id === previous) ? previous : '';
+                    }
+                }
             }
+
+        function loadStoresCache() {
+            if (userRole === 'worker') return;
             const error = () => showToast('門市主檔讀取失敗','error');
             if (userRole === 'store_staff') {
                 storesStop = onSnapshot(doc(db,'workspaces',WORKSPACE,'stores',userStoreId), snap => {
                     storesCache = snap.exists() ? [{...snap.data(),id:snap.id}] : [];
-                    refreshForm();
+                    refreshStoreSelectors();
                 },error);
             } else {
                 storesStop = onSnapshot(collection(db,'workspaces',WORKSPACE,'stores'), snap => {
-                    storesCache = snap.docs.map(d => ({...d.data(),id:d.id}));
-                    refreshForm();
+                    storesCache = snap.docs.map(d => ({...d.data(),id:d.id})).sort(compareStores);
+                    refreshStoreSelectors();
                 },error);
             }
         }
@@ -1910,7 +1963,8 @@
             showLoader(true);
 
             try {
-                const docRef = await addDoc(collection(db, 'workspaces', WORKSPACE, 'stores'), { 
+                const generation = authGeneration;
+                const store = { 
                     storeCode: document.getElementById('as-code').value.trim().toUpperCase(), 
                     channelType: document.getElementById('as-type').value, 
                     storeName: document.getElementById('as-name').value.trim(), 
@@ -1918,16 +1972,23 @@
                     region: document.getElementById('as-region').value.trim(), 
                     address: document.getElementById('as-address').value.trim(), 
                     active: true, createdAt: serverTimestamp(), createdBy: currentUser.uid 
-                });
+                };
+                const docRef = await addDoc(collection(db, 'workspaces', WORKSPACE, 'stores'), store);
+                if (generation !== authGeneration) return;
+                if (!storesCache.some(item => item.id === docRef.id)) {
+                    storesCache = [...storesCache, {...store, id:docRef.id}].sort(compareStores);
+                    refreshStoreSelectors();
+                }
                 const file = document.getElementById('as-photo').files[0];
-                if (file) {
+                let photoFailed = false;
+                if (file) try {
                     const blob = await compressImage(file); const sRef = ref(storage, `workspaces/${WORKSPACE}/stores/${docRef.id}.jpg`);
                     await uploadBytesResumable(sRef, blob); await updateDoc(docRef, { photoUrl: await getDownloadURL(sRef) });
-                }
-                showToast('單一店家建檔成功', 'success'); e.target.reset(); document.getElementById('as-photo-preview').classList.add('hidden');
-            } catch(err) { showToast('新增失敗', 'error'); }
-            
-            btn.innerHTML = origHtml; btn.disabled = false; showLoader(false);
+                } catch { photoFailed = true; }
+                if (generation !== authGeneration) return;
+                showToast(store.storeCode + ' ' + store.storeName + ' 已新增至' + store.channelType + '門市選單' + (photoFailed ? '，外觀照上傳失敗，可稍後補上。' : '。'), photoFailed ? 'info' : 'success'); e.target.reset(); document.getElementById('as-photo-preview').classList.add('hidden');
+            } catch(err) { showToast('店家未能新增：' + (err.code || err.message), 'error'); }
+            finally { btn.innerHTML = origHtml; btn.disabled = false; showLoader(false); }
         }); });
 
         window.promptEditStore = function(id) {
@@ -1964,11 +2025,11 @@
             list.innerHTML = '<div class="text-center py-10"><div class="spinner inline-block border-t-blue-600"></div></div>';
             
             adminStoresStop?.();
-            adminStoresStop = onSnapshot(query(collection(db, 'workspaces', WORKSPACE, 'stores'), orderBy('createdAt', 'desc')), (snapshot) => {
+            adminStoresStop = onSnapshot(collection(db, 'workspaces', WORKSPACE, 'stores'), (snapshot) => {
                 list.innerHTML = ''; 
                 if (snapshot.empty) return list.innerHTML = '<div class="text-center text-slate-400 py-10"><i class="fas fa-store-slash text-4xl mb-3 opacity-50"></i><p class="text-sm font-bold">尚無店家資料</p></div>';
                 
-                snapshot.forEach(docSnap => {
+                [...snapshot.docs].sort((a,b) => compareStores(a.data(), b.data())).forEach(docSnap => {
                     const data = docSnap.data();
                     const div = document.createElement('div'); 
                     div.className = `p-6 rounded-3xl shadow-sm border ${data.active ? 'bg-white border-slate-100' : 'bg-slate-50 border-slate-200 opacity-80'}`;
